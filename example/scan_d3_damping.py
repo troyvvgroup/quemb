@@ -393,7 +393,7 @@ def d3_gradient(
     parameters: D3Parameters,
 ) -> torch.Tensor:
     """Assemble the force-embedding D3 gradient from owned fragment atoms."""
-    fragment_gradients = d3.fragment_gradients(
+    fragment_gradients = d3.full_minus_fragment_gradients(
         coordinates,
         parameters=parameters,
         create_graph=False,

@@ -992,8 +992,9 @@ class TorchExternalD3:
 
     By default, all terms use CNs calculated from the full geometry. Set
     ``coordination_mode="fragment"`` to recover the original isolated-subset
-    CNs. ``fragment_gradients`` implements the force correction E_total minus
-    E_fragment, while ``energies_and_gradients`` differentiates E_i itself.
+    CNs. ``full_minus_fragment_gradients`` differentiates E_total minus
+    E_fragment, while ``external_energies_and_gradients`` differentiates
+    E_i itself.
     """
 
     def __init__(
@@ -1181,7 +1182,7 @@ class TorchExternalD3:
             device=coordinates.device,
         )
 
-    def fragment_gradients(
+    def full_minus_fragment_gradients(
         self,
         coordinates: torch.Tensor,
         parameters: D3Parameters | None = None,
@@ -1238,17 +1239,28 @@ class TorchExternalD3:
 
         return fragment_gradients
 
-    def energies_and_gradients(
+    def external_energies_and_gradients(
         self,
         coordinates: torch.Tensor,
         parameters: D3Parameters | None = None,
         *,
         create_graph: bool = False,
     ) -> tuple[torch.Tensor, list[torch.Tensor]]:
-        """Return external D3 energies and gradients for each fragment.
+        """Return external D3 energies and their gradients for each fragment.
 
-        Each returned gradient has shape ``(n_fragment_atoms, 3)``.
+        For fragment A, the energy is
+
+            E_external = E_total - E_A - E_complement.
+
+        The returned gradient is the derivative of that energy with respect
+        to the coordinates of the atoms in A. Each gradient has shape
+        (n_fragment_atoms, 3).
+
+        With full-system coordination numbers, this gradient can differ
+        from the result of full_minus_fragment_gradients(), because the
+        complement energy can depend on the coordinates of atoms in A.
         """
+        
         if not coordinates.requires_grad:
             coordinates = coordinates.detach().clone().requires_grad_(True)
 

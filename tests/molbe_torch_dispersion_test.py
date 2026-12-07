@@ -145,7 +145,9 @@ def test_torch_external_d3_default_bj_energies_and_gradients_match_dftd3():
         method="hf",
     )
 
-    torch_energies, torch_gradients = external_d3.energies_and_gradients(coordinates)
+    torch_energies, torch_gradients = external_d3.external_energies_and_gradients(
+        coordinates
+    )
 
     for index, gradient in enumerate(torch_gradients):
         assert torch.count_nonzero(gradient).item() > 0, (
