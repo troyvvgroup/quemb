@@ -640,6 +640,8 @@ class TorchD3:
         coordinates: torch.Tensor,
         parameters: D3Parameters | None = None,
         atom_populations: torch.Tensor | None = None,
+        *,
+        coordination_numbers: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Return the D3 energy.
 
@@ -648,6 +650,9 @@ class TorchD3:
         atom-pair D3 energy is multiplied by ``s_A s_B``, where
         ``s_A = [1 - cos(pi * (1 - p_A))] / 2``.  Passing ``None`` leaves the
         selected distance-dependent damping model unchanged.
+
+        If supplied, ``coordination_numbers`` provides one CN per atom. Keep
+        it connected to the full coordinates for geometry derivatives.
         """
         self._validate_coordinates(coordinates)
 
@@ -659,7 +664,7 @@ class TorchD3:
             dtype=coordinates.dtype,
             device=coordinates.device,
         )
-        c6, c8 = self._pairwise_coefficients(coordinates, distances)
+        c6, c8 = self._pairwise_coefficients(coordinates, distances, coordination_numbers)
 
         pair_energies, _ = self._two_body_pair_energies(
             distances,
@@ -954,10 +959,18 @@ class TorchD3:
         if not torch.isfinite(coordinates).all():
             raise ValueError("coordinates must contain only finite values.")
 
-    def _pairwise_coefficients(self, coordinates, distances):
+    def _pairwise_coefficients(self, coordinates, distances, coordination_numbers=None):
         atomic_numbers = self.atomic_numbers.to(coordinates.device)
 
-        coordination_numbers = self._coordination_numbers(coordinates, distances)
+        if coordination_numbers is None:
+            coordination_numbers = self._coordination_numbers(coordinates, distances)
+        else:
+            if coordination_numbers.shape != (coordinates.shape[0],):
+                raise ValueError("coordination_numbers must have shape (n_atoms,).")
+            if coordination_numbers.device != coordinates.device or coordination_numbers.dtype != coordinates.dtype:
+                raise ValueError("coordination_numbers must match coordinates dtype and device.")
+            if not torch.isfinite(coordination_numbers).all():
+                raise ValueError("coordination_numbers must contain only finite values.")
         c6 = self._pairwise_c6(coordination_numbers)
 
         r4r2 = self.reference_data._lookup(
@@ -976,6 +989,11 @@ class TorchExternalD3:
     For fragment ``i``, the correction is
 
     ``E_i = E_total - E_fragment,i - E_inverted_fragment,i``.
+
+    By default, all terms use CNs calculated from the full geometry. Set
+    ``coordination_mode="fragment"`` to recover the original isolated-subset
+    CNs. ``fragment_gradients`` implements the force correction E_total minus
+    E_fragment, while ``energies_and_gradients`` differentiates E_i itself.
     """
 
     def __init__(
@@ -988,7 +1006,11 @@ class TorchExternalD3:
         damping: DampingModel | None = None,
         parameters: D3Parameters | None = None,
         fragment_atom_populations: list[torch.Tensor] | None = None,
+        coordination_mode: str = "full",
     ) -> None:
+        if coordination_mode not in ("full", "fragment"):
+            raise ValueError("coordination_mode must be 'full' or 'fragment'.")
+        self.coordination_mode = coordination_mode
         if len(fragments) != len(inverted_fragments):
             raise ValueError(
                 "fragments and inverted_fragments must have the same length."
@@ -1091,6 +1113,7 @@ class TorchExternalD3:
     ) -> torch.Tensor:
         """Return one external D3 energy per fragment."""
         fragment_energies = []
+        full_cn = self._full_coordination_numbers(coordinates)
 
         for fragment_number, (
             fragment_indices,
@@ -1113,6 +1136,7 @@ class TorchExternalD3:
                 coordinates,
                 parameters=parameters,
                 atom_populations=populations,
+                coordination_numbers=full_cn,
             )
 
             fragment_energy = fragment_d3.energy(
@@ -1121,6 +1145,7 @@ class TorchExternalD3:
                 atom_populations=(
                     None if populations is None else populations[fragment_atom_indices]
                 ),
+                coordination_numbers=None if full_cn is None else full_cn[fragment_atom_indices],
             )
             inverted_energy = inverted_d3.energy(
                 coordinates[inverted_atom_indices],
@@ -1128,11 +1153,20 @@ class TorchExternalD3:
                 atom_populations=(
                     None if populations is None else populations[inverted_atom_indices]
                 ),
+                coordination_numbers=None if full_cn is None else full_cn[inverted_atom_indices],
             )
 
             fragment_energies.append(total_energy - fragment_energy - inverted_energy)
 
         return torch.stack(fragment_energies)
+
+    def _full_coordination_numbers(self, coordinates: torch.Tensor) -> torch.Tensor | None:
+        """Compute full-system CNs once without detaching their coordinate graph."""
+        if self.coordination_mode == "fragment":
+            return None
+        self.total_d3._validate_coordinates(coordinates)
+        distances = self.total_d3._pairwise_distances(coordinates)
+        return self.total_d3._coordination_numbers(coordinates, distances)
 
     def _populations_for(
         self,
@@ -1156,16 +1190,16 @@ class TorchExternalD3:
     ) -> list[torch.Tensor]:
         """Return external-D3 gradients on each fragment's own atoms.
 
-        For fragment A and complement B,
-
-            d/dR_A [E_total - E_A - E_B] = dE_total/dR_A - dE_A/dR_A,
-
-        because E_B does not depend on the coordinates of atoms in A.
+        For fragment A, this evaluates d/dR_A [E_total - E_A].
+        This deliberately omits the complement energy. With full-system CNs,
+        its derivative is generally nonzero, so these gradients differ from
+        the gradients of the energies returned by ``energies``.
         """
         if not coordinates.requires_grad:
             coordinates = coordinates.detach().clone().requires_grad_(True)
 
         fragment_gradients: list[torch.Tensor] = []
+        full_cn = self._full_coordination_numbers(coordinates)
 
         for fragment_number, (fragment_indices, fragment_d3) in enumerate(
             zip(
@@ -1181,12 +1215,8 @@ class TorchExternalD3:
                 coordinates,
                 parameters=parameters,
                 atom_populations=populations,
+                coordination_numbers=full_cn,
             )
-            total_gradient = torch.autograd.grad(
-                total_energy,
-                coordinates,
-                create_graph=create_graph,
-            )[0]
 
             fragment_energy = fragment_d3.energy(
                 fragment_coordinates,
@@ -1194,14 +1224,16 @@ class TorchExternalD3:
                 atom_populations=(
                     None if populations is None else populations[fragment_atom_indices]
                 ),
+                coordination_numbers=None if full_cn is None else full_cn[fragment_atom_indices],
             )
-            fragment_gradient = torch.autograd.grad(
-                fragment_energy,
-                fragment_coordinates,
+            full_gradient = torch.autograd.grad(
+                total_energy - fragment_energy,
+                coordinates,
                 create_graph=create_graph,
+                retain_graph=full_cn is not None or create_graph,
             )[0]
 
-            external_gradient = total_gradient[fragment_indices] - fragment_gradient
+            external_gradient = full_gradient[fragment_atom_indices]
             fragment_gradients.append(external_gradient)
 
         return fragment_gradients

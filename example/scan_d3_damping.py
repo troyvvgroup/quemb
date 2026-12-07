@@ -34,7 +34,7 @@ from quemb.molbe.torch_d3 import (
 )
 
 # Choose one: "bj", "tt", "sine", "bj_sine", or "bj_pop".
-D3_MODEL = "bj_sine"
+D3_MODEL = "bj"
 METHOD = "hf"
 TA_DIRECTORY = "TA_matrices/C2C2PD"
 A1_VALUES = [0.2, 0.3, 0.4, 0.5, 0.6]
