@@ -3,10 +3,7 @@
 Each array task evaluates a disjoint subset of the parameter grid and writes
 ``d3_<model>_damping_scan_<array-task-id>.csv``. Run without Slurm to
 evaluate the entire grid locally and write a corresponding ``*_local.csv``.
-Set ``BJ_SWITCH = "r"`` to fit the existing distance-dependent Johnson sine
-factor, or ``BJ_SWITCH = "population"`` to use the population factor from
-the slide.  Both choices multiply a D3(BJ) pair energy, but only the
-distance-dependent version has the additional parameter ``d``.
+Set ``D3_MODEL`` to "bj", "tt", "sine", "bj_sine", or "bj_pop".
 """
 
 import csv
@@ -36,15 +33,17 @@ from quemb.molbe.torch_d3 import (
     TorchExternalD3,
 )
 
-# "r": D3(BJ) times the existing Johnson sine factor f(R_AB / R0_AB).
-BJ_SWITCH = "population"
+# Choose one: "bj", "tt", "sine", "bj_sine", or "bj_pop".
+D3_MODEL = "bj_sine"
+METHOD = "hf"
+TA_DIRECTORY = "TA_matrices/C2C2PD"
 A1_VALUES = [0.2, 0.3, 0.4, 0.5, 0.6]
 A2_VALUES = [5.0, 6.0, 7.0, 8.0, 9.0]
 # Dimensionless coefficient in x = b * R_AB / R0_AB.
 TT_B_VALUES = np.linspace(0.0001, 0.0003, 100)
 # Dimensionless onset in x = R_AB / (r_cov,A + r_cov,B).  The sine transition
 # runs from x = d to x = d + 2.
-SINE_D_VALUES = np.linspace(0.01, 2.0, 100)
+SINE_D_VALUES = np.linspace(0.01, 2.0, 25)
 Point = tuple[float, ...]
 AtomIndices = Sequence[int]
 
@@ -506,27 +505,33 @@ def main() -> None:
         torch.mean((be_gradient - reference_gradient).square())
     ).item()
     print(f"Uncorrected RMSE={uncorrected_rmse:.8e}", flush=True)
-    if BJ_SWITCH == "r":
-        # Fit a1, a2, and the distance-based sine onset d.
-        config = get_scan_configuration("bj_sine", "hf")
-        fragment_atom_populations = None
-    elif BJ_SWITCH == "population":
-        print("Doing Johnson sine damping based on population", flush=True)
-        # Fit a1 and a2.  The population factor has no adjustable d parameter.
-        config = get_scan_configuration("bj", "hf")
-        fragment_atom_populations = atom_populations_from_saved_tas(
-            mol,
-            ta_directory="TA_matrices/C2C2PD",
-            n_fragments=len(fragments),
+    model = D3_MODEL.lower()
+    available_models = {"bj", "tt", "sine", "bj_sine", "bj_pop"}
+    if model not in available_models:
+        raise ValueError(
+            f"Unknown D3_MODEL {D3_MODEL!r}. "
+            f"Choose one of: {', '.join(sorted(available_models))}."
         )
 
+    if model == "bj_pop":
+        config = get_scan_configuration("bj", METHOD)
+        # Keep population-switched and plain BJ output files separate.
+        config = replace(config, name="bj_pop")
+        fragment_atom_populations = atom_populations_from_saved_tas(
+            mol,
+            ta_directory=TA_DIRECTORY,
+            n_fragments=len(fragments),
+        )
     else:
-        raise ValueError("BJ_SWITCH must be either 'r' or 'population'.")
+        config = get_scan_configuration(model, METHOD)
+        fragment_atom_populations = None
+
+    print(f"Selected D3 model: {model}", flush=True)
     d3 = TorchExternalD3(
         atomic_numbers=mol.atom_charges().tolist(),
         fragments=fragments,
         inverted_fragments=inverted_fragments,
-        method="hf",
+        method=METHOD,
         damping=config.damping,
         parameters=config.default_parameters,
         fragment_atom_populations=fragment_atom_populations,
@@ -574,3 +579,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
