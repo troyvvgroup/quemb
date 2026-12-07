@@ -34,13 +34,13 @@ from quemb.molbe.torch_d3 import (
 )
 
 # Choose one: "bj", "tt", "sine", "bj_sine", or "bj_pop".
-D3_MODEL = "bj"
+D3_MODEL = "bj_pop"
 METHOD = "hf"
 TA_DIRECTORY = "TA_matrices/C2C2PD"
-A1_VALUES = [0.2, 0.3, 0.4, 0.5, 0.6]
-A2_VALUES = [5.0, 6.0, 7.0, 8.0, 9.0]
+A1_VALUES = [0.2, 0.25, 0.3, 0.35, 0.4]
+A2_VALUES = [5.0, 5.5, 6.0, 6.5, 7.0]
 # Dimensionless coefficient in x = b * R_AB / R0_AB.
-TT_B_VALUES = np.linspace(0.0001, 0.0003, 100)
+TT_B_VALUES = np.linspace(0.0001, 0.0003, 20)
 # Dimensionless onset in x = R_AB / (r_cov,A + r_cov,B).  The sine transition
 # runs from x = d to x = d + 2.
 SINE_D_VALUES = np.linspace(0.01, 2.0, 25)
@@ -56,8 +56,8 @@ def rmse_for_both_signs(
     fragments: Sequence[AtomIndices],
     frag_per_atom: Sequence[int],
     parameters: D3Parameters,
-) -> tuple[float, float]:
-    """Return RMSEs for BE - D3 and BE + D3 corrections, respectively."""
+) -> tuple[float, float, float]:
+    """Return the two corrected RMSEs and the RMS D3 gradient component."""
     correction = d3_gradient(
         coordinates,
         d3,
@@ -74,7 +74,9 @@ def rmse_for_both_signs(
         torch.mean((be_gradient + correction - reference_gradient).square())
     ).item()
 
-    return rmse_minus, rmse_plus
+    correction_rms = torch.sqrt(torch.mean(correction.square())).item()
+
+    return rmse_minus, rmse_plus, correction_rms
 
 
 def atom_populations_from_ta(mol: gto.Mole, ta: np.ndarray) -> torch.Tensor:
@@ -445,7 +447,12 @@ def write_results(
     config: ScanConfiguration,
 ) -> Path:
     filename = Path(f"d3_{config.name}_damping_scan_{task_label}.csv")
-    fieldnames = [*config.parameter_names, "rmse_minus_d3", "rmse_plus_d3"]
+    fieldnames = [
+        *config.parameter_names,
+        "rmse_minus_d3",
+        "rmse_plus_d3",
+        "rms_d3_gradient",
+    ]
     with filename.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
@@ -557,7 +564,7 @@ def main() -> None:
         row = config.row_for(point)
         label = config.label_for(point)
 
-        rmse_minus, rmse_plus = rmse_for_both_signs(
+        rmse_minus, rmse_plus, correction_rms = rmse_for_both_signs(
             coordinates,
             be_gradient,
             reference_gradient,
@@ -569,9 +576,13 @@ def main() -> None:
 
         row["rmse_minus_d3"] = rmse_minus
         row["rmse_plus_d3"] = rmse_plus
+        row["rms_d3_gradient"] = correction_rms
 
         print(
-            f"{label}  RMSE(BE - D3)={rmse_minus:.8e}  RMSE(BE + D3)={rmse_plus:.8e}",
+            f"{label}  "
+            f"RMSE(BE - D3)={rmse_minus:.8e}  "
+            f"RMSE(BE + D3)={rmse_plus:.8e}  "
+            f"RMS(D3 gradient)={correction_rms:.8e}",
             flush=True,
         )
 
