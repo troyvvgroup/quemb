@@ -664,7 +664,9 @@ class TorchD3:
             dtype=coordinates.dtype,
             device=coordinates.device,
         )
-        c6, c8 = self._pairwise_coefficients(coordinates, distances, coordination_numbers)
+        c6, c8 = self._pairwise_coefficients(
+            coordinates, distances, coordination_numbers
+        )
 
         pair_energies, _ = self._two_body_pair_energies(
             distances,
@@ -967,10 +969,17 @@ class TorchD3:
         else:
             if coordination_numbers.shape != (coordinates.shape[0],):
                 raise ValueError("coordination_numbers must have shape (n_atoms,).")
-            if coordination_numbers.device != coordinates.device or coordination_numbers.dtype != coordinates.dtype:
-                raise ValueError("coordination_numbers must match coordinates dtype and device.")
+            if (
+                coordination_numbers.device != coordinates.device
+                or coordination_numbers.dtype != coordinates.dtype
+            ):
+                raise ValueError(
+                    "coordination_numbers must match coordinates dtype and device."
+                )
             if not torch.isfinite(coordination_numbers).all():
-                raise ValueError("coordination_numbers must contain only finite values.")
+                raise ValueError(
+                    "coordination_numbers must contain only finite values."
+                )
         c6 = self._pairwise_c6(coordination_numbers)
 
         r4r2 = self.reference_data._lookup(
@@ -1146,7 +1155,9 @@ class TorchExternalD3:
                 atom_populations=(
                     None if populations is None else populations[fragment_atom_indices]
                 ),
-                coordination_numbers=None if full_cn is None else full_cn[fragment_atom_indices],
+                coordination_numbers=None
+                if full_cn is None
+                else full_cn[fragment_atom_indices],
             )
             inverted_energy = inverted_d3.energy(
                 coordinates[inverted_atom_indices],
@@ -1154,14 +1165,18 @@ class TorchExternalD3:
                 atom_populations=(
                     None if populations is None else populations[inverted_atom_indices]
                 ),
-                coordination_numbers=None if full_cn is None else full_cn[inverted_atom_indices],
+                coordination_numbers=None
+                if full_cn is None
+                else full_cn[inverted_atom_indices],
             )
 
             fragment_energies.append(total_energy - fragment_energy - inverted_energy)
 
         return torch.stack(fragment_energies)
 
-    def _full_coordination_numbers(self, coordinates: torch.Tensor) -> torch.Tensor | None:
+    def _full_coordination_numbers(
+        self, coordinates: torch.Tensor
+    ) -> torch.Tensor | None:
         """Compute full-system CNs once without detaching their coordinate graph."""
         if self.coordination_mode == "fragment":
             return None
@@ -1225,7 +1240,9 @@ class TorchExternalD3:
                 atom_populations=(
                     None if populations is None else populations[fragment_atom_indices]
                 ),
-                coordination_numbers=None if full_cn is None else full_cn[fragment_atom_indices],
+                coordination_numbers=None
+                if full_cn is None
+                else full_cn[fragment_atom_indices],
             )
             full_gradient = torch.autograd.grad(
                 total_energy - fragment_energy,
@@ -1247,29 +1264,29 @@ class TorchExternalD3:
         create_graph: bool = False,
     ) -> tuple[torch.Tensor, list[torch.Tensor]]:
         """Return external D3 energies and their gradients for each fragment.
-    
+
         For fragment A, the energy is
-    
+
             E_external = E_total - E_A - E_complement.
-    
+
         The returned gradient is the derivative of that energy with respect
         to the coordinates of the atoms in A. Each gradient has shape
         (n_fragment_atoms, 3).
-    
+
         With full-system coordination numbers, this gradient can differ
         from the result of full_minus_fragment_gradients(), because the
         complement energy can depend on the coordinates of atoms in A.
         """
         if not coordinates.requires_grad:
             coordinates = coordinates.detach().clone().requires_grad_(True)
-    
+
         external_energies = []
         fragment_gradients = []
-    
+
         # Compute the full-system CNs once, keeping them connected to
         # coordinates so their response contributes to the gradients.
         full_cn = self._full_coordination_numbers(coordinates)
-    
+
         for fragment_number, (
             fragment_indices,
             inverted_indices,
@@ -1286,14 +1303,14 @@ class TorchExternalD3:
             fragment_atom_indices = fragment_indices.to(coordinates.device)
             inverted_atom_indices = inverted_indices.to(coordinates.device)
             populations = self._populations_for(fragment_number, coordinates)
-    
+
             total_energy = self.total_d3.energy(
                 coordinates,
                 parameters=parameters,
                 atom_populations=populations,
                 coordination_numbers=full_cn,
             )
-    
+
             fragment_energy = fragment_d3.energy(
                 coordinates[fragment_atom_indices],
                 parameters=parameters,
@@ -1304,7 +1321,7 @@ class TorchExternalD3:
                     None if full_cn is None else full_cn[fragment_atom_indices]
                 ),
             )
-    
+
             inverted_energy = inverted_d3.energy(
                 coordinates[inverted_atom_indices],
                 parameters=parameters,
@@ -1315,25 +1332,24 @@ class TorchExternalD3:
                     None if full_cn is None else full_cn[inverted_atom_indices]
                 ),
             )
-    
+
             external_energy = total_energy - fragment_energy - inverted_energy
-    
+
             # The full-system CN graph is shared by the fragments, so keep it
             # until the last fragment has been differentiated. Also keep the
             # graph when higher-order derivatives have been requested.
             retain_graph = create_graph or (
-                full_cn is not None
-                and fragment_number < len(self.fragment_indices) - 1
+                full_cn is not None and fragment_number < len(self.fragment_indices) - 1
             )
-    
+
             full_gradient = torch.autograd.grad(
                 external_energy,
                 coordinates,
                 create_graph=create_graph,
                 retain_graph=retain_graph,
             )[0]
-    
+
             external_energies.append(external_energy)
             fragment_gradients.append(full_gradient[fragment_atom_indices])
-    
+
         return torch.stack(external_energies), fragment_gradients

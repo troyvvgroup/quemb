@@ -395,17 +395,17 @@ def d3_gradient(
     parameters: D3Parameters,
 ) -> torch.Tensor:
     """Assemble the force-embedding D3 gradient from owned fragment atoms."""
-    _, fragment_gradients = d3.external_energies_and_gradients(
+    # _, fragment_gradients = d3.external_energies_and_gradients(
+    #    coordinates,
+    #    parameters=parameters,
+    #    create_graph=False,
+    # )
+
+    fragment_gradients = d3.full_minus_fragment_gradients(
         coordinates,
         parameters=parameters,
         create_graph=False,
     )
-    
-    #fragment_gradients = d3.full_minus_fragment_gradients(
-    #    coordinates,
-    #    parameters=parameters,
-    #    create_graph=False,
-    #)
     correction = torch.zeros_like(coordinates)
     frag_per_atom_tensor = torch.as_tensor(
         frag_per_atom, device=coordinates.device, dtype=torch.long
@@ -596,4 +596,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
