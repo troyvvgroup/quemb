@@ -104,7 +104,7 @@ def test_torch_d3_default_bj_energy_and_gradient_match_expectations():
     )
 
 
-def test_torch_external_d3_default_bj_energies_and_gradients_match_dftd3():
+def test_torch_external_d3_default_full_cn_energies_and_gradients_match_dftd3():
     atomic_numbers = torch.tensor(
         [6, 1, 1, 1, 1, 6, 1, 1, 1, 1],
         dtype=torch.int64,
@@ -138,6 +138,7 @@ def test_torch_external_d3_default_bj_energies_and_gradients_match_dftd3():
         [0, 1, 2, 3, 4],
     ]
 
+    # Do not pass coordination_mode: this test checks the default.
     external_d3 = TorchExternalD3(
         atomic_numbers=atomic_numbers.tolist(),
         fragments=fragments,
@@ -145,53 +146,104 @@ def test_torch_external_d3_default_bj_energies_and_gradients_match_dftd3():
         method="hf",
     )
 
+    assert external_d3.coordination_mode == "full"
+
     torch_energies, torch_gradients = external_d3.external_energies_and_gradients(
         coordinates
     )
 
-    for index, gradient in enumerate(torch_gradients):
-        assert torch.count_nonzero(gradient).item() > 0, (
-            f"External D3 gradient for fragment {index} is identically zero."
+    numbers_np = atomic_numbers.detach().cpu().numpy()
+    coordinates_np = coordinates.detach().cpu().numpy().copy()
+    parameter = RationalDampingParam(method="hf", atm=False)
+
+    def reference_external_energy(
+        positions: np.ndarray,
+        fragment: list[int],
+        environment: list[int],
+    ) -> float:
+        """Full-CN fragment–environment energy from simple-dftd3."""
+
+        # Construct the model from the full geometry, so all pair
+        # coefficients use full-system coordination numbers.
+        model = DispersionModel(numbers_np, positions)
+        pairwise = model.get_pairwise_dispersion(parameter)
+
+        pair_energies = pairwise["additive pairwise energy"]
+
+        np.testing.assert_allclose(
+            pairwise["non-additive pairwise energy"],
+            0.0,
+            atol=1.0e-14,
         )
 
-    total_energy, total_gradient = reference_energy_and_gradient(
-        atomic_numbers,
-        coordinates,
-    )
-
-    for index, (fragment, inverted_fragment) in enumerate(
-        zip(fragments, inverted_fragments)
-    ):
-        fragment_indices = torch.tensor(fragment, dtype=torch.int64)
-        inverted_indices = torch.tensor(inverted_fragment, dtype=torch.int64)
-
-        fragment_energy, fragment_gradient = reference_energy_and_gradient(
-            atomic_numbers[fragment_indices],
-            coordinates[fragment_indices],
-        )
-        inverted_energy, inverted_gradient = reference_energy_and_gradient(
-            atomic_numbers[inverted_indices],
-            coordinates[inverted_indices],
-        )
-
-        reference_external_energy = total_energy - fragment_energy - inverted_energy
-
-        # The full expression is used so this remains correct if fragments
-        # ever overlap in a future embedding construction.
-        reference_full_gradient = total_gradient.clone()
-        reference_full_gradient[fragment_indices] -= fragment_gradient
-        reference_full_gradient[inverted_indices] -= inverted_gradient
-        reference_fragment_gradient = reference_full_gradient[fragment_indices]
-
-        torch.testing.assert_close(
-            torch_energies[index],
-            reference_external_energy,
+        # Confirm the matrix convention: summing all entries reproduces
+        # the full two-body energy.
+        total_energy = model.get_dispersion(parameter, grad=False)["energy"]
+        np.testing.assert_allclose(
+            pair_energies.sum(),
+            total_energy,
             rtol=1.0e-10,
             atol=1.0e-12,
         )
+
+        # Include both matrix blocks. Together, they contain each
+        # fragment–environment pair's full energy.
+        return float(
+            pair_energies[np.ix_(fragment, environment)].sum()
+            + pair_energies[np.ix_(environment, fragment)].sum()
+        )
+
+    # Central finite-difference step, in bohr.
+    step = 1.0e-4
+
+    for index, (fragment, environment) in enumerate(
+        zip(fragments, inverted_fragments)
+    ):
+        reference_energy = reference_external_energy(
+            coordinates_np,
+            fragment,
+            environment,
+        )
+
+        reference_gradient = np.zeros((len(fragment), 3))
+
+        for local_index, atom_index in enumerate(fragment):
+            for axis in range(3):
+                positions_plus = coordinates_np.copy()
+                positions_minus = coordinates_np.copy()
+
+                positions_plus[atom_index, axis] += step
+                positions_minus[atom_index, axis] -= step
+
+                energy_plus = reference_external_energy(
+                    positions_plus,
+                    fragment,
+                    environment,
+                )
+                energy_minus = reference_external_energy(
+                    positions_minus,
+                    fragment,
+                    environment,
+                )
+
+                reference_gradient[local_index, axis] = (
+                    energy_plus - energy_minus
+                ) / (2.0 * step)
+
+        assert torch.count_nonzero(torch_gradients[index]).item() > 0, (
+            f"External D3 gradient for fragment {index} is identically zero."
+        )
+
         torch.testing.assert_close(
-            torch_gradients[index],
-            reference_fragment_gradient,
-            rtol=1.0e-9,
-            atol=1.0e-11,
+            torch_energies[index].detach(),
+            torch.tensor(reference_energy, dtype=coordinates.dtype),
+            rtol=1.0e-10,
+            atol=1.0e-12,
+        )
+
+        torch.testing.assert_close(
+            torch_gradients[index].detach(),
+            torch.tensor(reference_gradient, dtype=coordinates.dtype),
+            rtol=1.0e-10,
+            atol=1.0e-12,
         )
