@@ -196,9 +196,7 @@ def test_torch_external_d3_default_full_cn_energies_and_gradients_match_dftd3():
     # Central finite-difference step, in bohr.
     step = 1.0e-4
 
-    for index, (fragment, environment) in enumerate(
-        zip(fragments, inverted_fragments)
-    ):
+    for index, (fragment, environment) in enumerate(zip(fragments, inverted_fragments)):
         reference_energy = reference_external_energy(
             coordinates_np,
             fragment,
@@ -226,9 +224,9 @@ def test_torch_external_d3_default_full_cn_energies_and_gradients_match_dftd3():
                     environment,
                 )
 
-                reference_gradient[local_index, axis] = (
-                    energy_plus - energy_minus
-                ) / (2.0 * step)
+                reference_gradient[local_index, axis] = (energy_plus - energy_minus) / (
+                    2.0 * step
+                )
 
         assert torch.count_nonzero(torch_gradients[index]).item() > 0, (
             f"External D3 gradient for fragment {index} is identically zero."
