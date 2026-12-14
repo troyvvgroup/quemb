@@ -34,7 +34,7 @@ from quemb.molbe.torch_d3 import (
 )
 
 # Choose one: "bj", "tt", "sine", "bj_sine", or "bj_pop".
-D3_MODEL = "bj_pop"
+D3_MODEL = "bj"
 METHOD = "hf"
 TA_DIRECTORY = "TA_matrices/C2C2PD"
 A1_VALUES = [0.2, 0.25, 0.3, 0.35, 0.4]
@@ -56,6 +56,8 @@ def rmse_for_both_signs(
     fragments: Sequence[AtomIndices],
     frag_per_atom: Sequence[int],
     parameters: D3Parameters,
+    output_directory: Path,
+    filename_label: str,
 ) -> tuple[float, float, float]:
     """Return the two corrected RMSEs and the RMS D3 gradient component."""
     correction = d3_gradient(
@@ -66,6 +68,22 @@ def rmse_for_both_signs(
         parameters,
     )
 
+    correction = d3_gradient(
+        coordinates,
+        d3,
+        fragments,
+        frag_per_atom,
+        parameters,
+    )
+
+    output_directory.mkdir(parents=True, exist_ok=True)
+    np.savetxt(
+        output_directory / f"d3_gradient_{filename_label}.txt",
+        correction.detach().cpu().numpy(),
+        fmt="%.16e",
+        header="D3 gradient correction: one atom per row, columns x y z",
+    )
+    
     rmse_minus = torch.sqrt(
         torch.mean((be_gradient - correction - reference_gradient).square())
     ).item()
@@ -564,6 +582,12 @@ def main() -> None:
         row = config.row_for(point)
         label = config.label_for(point)
 
+        parameter_label = "_".join(
+            f"{name}_{value:.10g}"
+            for name, value in zip(config.parameter_names, point, strict=True)
+        )
+        filename_label = f"{config.name}_{task_label}_{parameter_label}"
+
         rmse_minus, rmse_plus, correction_rms = rmse_for_both_signs(
             coordinates,
             be_gradient,
@@ -572,6 +596,8 @@ def main() -> None:
             fragments,
             frag_per_atom,
             parameters,
+            output_directory=Path("d3_gradients"),
+            filename_label=filename_label,
         )
 
         row["rmse_minus_d3"] = rmse_minus
