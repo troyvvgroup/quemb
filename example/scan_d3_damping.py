@@ -83,7 +83,7 @@ def rmse_for_both_signs(
         fmt="%.16e",
         header="D3 gradient correction: one atom per row, columns x y z",
     )
-    
+
     rmse_minus = torch.sqrt(
         torch.mean((be_gradient - correction - reference_gradient).square())
     ).item()
@@ -419,11 +419,6 @@ def d3_gradient(
         create_graph=False,
     )
 
-    # fragment_gradients = d3.full_minus_fragment_gradients(
-    #    coordinates,
-    #    parameters=parameters,
-    #    create_graph=False,
-    # )
     correction = torch.zeros_like(coordinates)
     frag_per_atom_tensor = torch.as_tensor(
         frag_per_atom, device=coordinates.device, dtype=torch.long

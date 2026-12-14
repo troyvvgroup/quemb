@@ -1196,64 +1196,6 @@ class TorchExternalD3:
             device=coordinates.device,
         )
 
-    def full_minus_fragment_gradients(
-        self,
-        coordinates: torch.Tensor,
-        parameters: D3Parameters | None = None,
-        *,
-        create_graph: bool = False,
-    ) -> list[torch.Tensor]:
-        """Return external-D3 gradients on each fragment's own atoms.
-
-        For fragment A, this evaluates d/dR_A [E_total - E_A].
-        This deliberately omits the complement energy.
-        CNs are held fixed during differentiation.
-        """
-        if not coordinates.requires_grad:
-            coordinates = coordinates.detach().clone().requires_grad_(True)
-
-        fragment_gradients: list[torch.Tensor] = []
-        full_cn = self._full_coordination_numbers(coordinates)
-
-        for fragment_number, (fragment_indices, fragment_d3) in enumerate(
-            zip(
-                self.fragment_indices,
-                self.fragment_d3,
-            )
-        ):
-            fragment_atom_indices = fragment_indices.to(coordinates.device)
-            fragment_coordinates = coordinates[fragment_atom_indices]
-            populations = self._populations_for(fragment_number, coordinates)
-
-            total_energy = self.total_d3.energy(
-                coordinates,
-                parameters=parameters,
-                atom_populations=populations,
-                coordination_numbers=full_cn,
-            )
-
-            fragment_energy = fragment_d3.energy(
-                fragment_coordinates,
-                parameters=parameters,
-                atom_populations=(
-                    None if populations is None else populations[fragment_atom_indices]
-                ),
-                coordination_numbers=None
-                if full_cn is None
-                else full_cn[fragment_atom_indices],
-            )
-            full_gradient = torch.autograd.grad(
-                total_energy - fragment_energy,
-                coordinates,
-                create_graph=create_graph,
-                retain_graph=full_cn is not None or create_graph,
-            )[0]
-
-            external_gradient = full_gradient[fragment_atom_indices]
-            fragment_gradients.append(external_gradient)
-
-        return fragment_gradients
-
     def external_energies_and_gradients(
         self,
         coordinates: torch.Tensor,
@@ -1270,10 +1212,6 @@ class TorchExternalD3:
         The returned gradient is the derivative of that energy with respect
         to the coordinates of the atoms in A. Each gradient has shape
         (n_fragment_atoms, 3).
-
-        With full-system coordination numbers, this gradient can differ
-        from the result of full_minus_fragment_gradients(), because the
-        complement energy can depend on the coordinates of atoms in A.
         """
         if not coordinates.requires_grad:
             coordinates = coordinates.detach().clone().requires_grad_(True)

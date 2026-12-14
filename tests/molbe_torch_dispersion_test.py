@@ -164,12 +164,6 @@ def test_torch_external_d3_full_cn_energies_and_frozen_cn_gradients(
         coordinates
     )
 
-    # Independently calculate g_full - g_fragment using the same
-    # frozen-CN convention.
-    full_minus_fragment_gradients = external_d3.full_minus_fragment_gradients(
-        coordinates
-    )
-
     numbers_np = atomic_numbers.detach().cpu().numpy()
     coordinates_np = coordinates.detach().cpu().numpy().copy()
 
@@ -237,15 +231,6 @@ def test_torch_external_d3_full_cn_energies_and_frozen_cn_gradients(
 
         assert torch.count_nonzero(torch_gradients[index]).item() > 0, (
             f"External D3 gradient for fragment {index} is identically zero."
-        )
-
-        # With full-system CNs held fixed, the complement energy has
-        # zero derivative with respect to fragment coordinates.
-        torch.testing.assert_close(
-            torch_gradients[index].detach(),
-            full_minus_fragment_gradients[index].detach(),
-            rtol=1.0e-9,
-            atol=1.0e-11,
         )
 
     # For the finite-difference check, use the CNs from the original
