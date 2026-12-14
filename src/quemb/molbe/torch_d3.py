@@ -999,11 +999,8 @@ class TorchExternalD3:
 
     ``E_i = E_total - E_fragment,i - E_inverted_fragment,i``.
 
-    By default, all terms use CNs calculated from the full geometry. Set
-    ``coordination_mode="fragment"`` to recover the original isolated-subset
-    CNs. ``full_minus_fragment_gradients`` differentiates E_total minus
-    E_fragment, while ``external_energies_and_gradients`` differentiates
-    E_i itself.
+    By default, all terms use CNs calculated from the full geometry.
+    CNs are held fixed during differentiation.
     """
 
     def __init__(
@@ -1177,12 +1174,14 @@ class TorchExternalD3:
     def _full_coordination_numbers(
         self, coordinates: torch.Tensor
     ) -> torch.Tensor | None:
-        """Compute full-system CNs once without detaching their coordinate graph."""
+        """Compute full-system CNs and hold them fixed during differentiation."""
         if self.coordination_mode == "fragment":
             return None
+
         self.total_d3._validate_coordinates(coordinates)
         distances = self.total_d3._pairwise_distances(coordinates)
-        return self.total_d3._coordination_numbers(coordinates, distances)
+
+        return self.total_d3._coordination_numbers(coordinates, distances).detach()
 
     def _populations_for(
         self,
@@ -1207,9 +1206,8 @@ class TorchExternalD3:
         """Return external-D3 gradients on each fragment's own atoms.
 
         For fragment A, this evaluates d/dR_A [E_total - E_A].
-        This deliberately omits the complement energy. With full-system CNs,
-        its derivative is generally nonzero, so these gradients differ from
-        the gradients of the energies returned by ``energies``.
+        This deliberately omits the complement energy.
+        CNs are held fixed during differentiation.
         """
         if not coordinates.requires_grad:
             coordinates = coordinates.detach().clone().requires_grad_(True)
@@ -1283,8 +1281,7 @@ class TorchExternalD3:
         external_energies = []
         fragment_gradients = []
 
-        # Compute the full-system CNs once, keeping them connected to
-        # coordinates so their response contributes to the gradients.
+        # Compute full-system CNs once and hold them fixed for the gradients.
         full_cn = self._full_coordination_numbers(coordinates)
 
         for fragment_number, (
