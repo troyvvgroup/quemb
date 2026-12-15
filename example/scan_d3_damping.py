@@ -666,7 +666,7 @@ def main() -> None:
     uncorrected_components = component_rmse(
         be_gradient - reference_gradient, relative_basis, global_basis
     )
-    print("Uncorrected RMS per mode: " + "  ".join(
+    print("Uncorrected RMSE per mode: " + "  ".join(
         f"{name}={value:.8e}" for name, value in uncorrected_components.items()
     ), flush=True)
     model = D3_MODEL.lower()
@@ -750,7 +750,7 @@ def main() -> None:
             f"RMS(D3 gradient)={correction_rms:.8e}",
             flush=True,
         )
-        print("  RMS per mode: " + "  ".join(
+        print("  RMSE per mode: " + "  ".join(
             f"{name}(BE-D3)={minus_components[name]:.8e} "
             f"{name}(BE+D3)={plus_components[name]:.8e}"
             for name in uncorrected_components
