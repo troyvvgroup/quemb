@@ -97,9 +97,9 @@ def projection_bases(coordinates: torch.Tensor) -> tuple[torch.Tensor, torch.Ten
             torch.as_tensor(global_basis, dtype=coordinates.dtype, device=coordinates.device))
 
 
-def component_rms(error: torch.Tensor, relative: torch.Tensor,
+def component_rmse(error: torch.Tensor, relative: torch.Tensor,
                   whole: torch.Tensor) -> dict[str, float]:
-    """RMS error per orthonormal mode in each mutually orthogonal subspace."""
+    """Return the RMSE per orthonormal mode in each mutually orthogonal subspace."""
     vector = error.reshape(-1)
     relative_coeff = relative.T @ vector
     whole_coeff = whole.T @ vector
@@ -152,8 +152,8 @@ def rmse_for_both_signs(
 
     correction_rms = torch.sqrt(torch.mean(correction.square())).item()
 
-    minus = component_rms(be_gradient - correction - reference_gradient, relative_basis, global_basis)
-    plus = component_rms(be_gradient + correction - reference_gradient, relative_basis, global_basis)
+    minus = component_rmse(be_gradient - correction - reference_gradient, relative_basis, global_basis)
+    plus = component_rmse(be_gradient + correction - reference_gradient, relative_basis, global_basis)
     return rmse_minus, rmse_plus, correction_rms, minus, plus
 
 
@@ -525,7 +525,7 @@ def write_results(
         "rmse_minus_d3",
         "rmse_plus_d3",
         "rms_d3_gradient",
-        *[f"rms_{component}_{variant}" for component in
+        *[f"rmse_{component}_{variant}" for component in
           ("intermolecular", "intramolecular", "overall_rigid")
           for variant in ("uncorrected", "minus_d3", "plus_d3")],
     ]
@@ -663,7 +663,7 @@ def main() -> None:
         torch.mean((be_gradient - reference_gradient).square())
     ).item()
     print(f"Uncorrected RMSE={uncorrected_rmse:.8e}", flush=True)
-    uncorrected_components = component_rms(
+    uncorrected_components = component_rmse(
         be_gradient - reference_gradient, relative_basis, global_basis
     )
     print("Uncorrected RMS per mode: " + "  ".join(
@@ -739,9 +739,9 @@ def main() -> None:
         row["rmse_plus_d3"] = rmse_plus
         row["rms_d3_gradient"] = correction_rms
         for component in uncorrected_components:
-            row[f"rms_{component}_uncorrected"] = uncorrected_components[component]
-            row[f"rms_{component}_minus_d3"] = minus_components[component]
-            row[f"rms_{component}_plus_d3"] = plus_components[component]
+            row[f"rmse_{component}_uncorrected"] = uncorrected_components[component]
+            row[f"rmse_{component}_minus_d3"] = minus_components[component]
+            row[f"rmse_{component}_plus_d3"] = plus_components[component]
 
         print(
             f"{label}  "
