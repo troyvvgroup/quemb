@@ -37,6 +37,8 @@ from quemb.molbe.torch_d3 import (
 D3_MODEL = "bj"
 METHOD = "hf"
 TA_DIRECTORY = "TA_matrices/C2C2PD"
+# Zero-based atom indices: XYZ atoms 1–36 and 37–72, respectively.
+MOLECULES = (tuple(range(36)), tuple(range(36, 72)))
 A1_VALUES = [0.2, 0.25, 0.3, 0.35, 0.4]
 A2_VALUES = [5.0, 5.5, 6.0, 6.5, 7.0]
 # Dimensionless coefficient in x = b * R_AB / R0_AB.
@@ -46,6 +48,68 @@ TT_B_VALUES = np.linspace(0.0001, 0.0003, 20)
 SINE_D_VALUES = np.linspace(0.01, 2.0, 25)
 Point = tuple[float, ...]
 AtomIndices = Sequence[int]
+
+
+def projection_bases(coordinates: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return orthonormal bases for relative and whole-system rigid motions.
+
+    The Cartesian metric is unweighted, matching the Cartesian RMSE. Molecular
+    rigid motions use each molecule's geometric center, and whole-system rigid
+    motions use the dimer's geometric center. Coordinates may be in any one
+    consistent length unit. This implementation expects two nonlinear molecules.
+    """
+    xyz = coordinates.detach().cpu().numpy()
+    n = len(xyz)
+    if sorted(i for molecule in MOLECULES for i in molecule) != list(range(n)):
+        raise ValueError("MOLECULES must partition all atoms exactly once.")
+
+    def motions(groups: Sequence[AtomIndices]) -> np.ndarray:
+        columns = []
+        for group in groups:
+            indices = np.asarray(group, dtype=int)
+            centered = xyz[indices] - xyz[indices].mean(axis=0)
+            for axis in np.eye(3):
+                displacement = np.zeros((n, 3))
+                displacement[indices] = axis
+                columns.append(displacement.ravel())
+            for axis in np.eye(3):
+                displacement = np.zeros((n, 3))
+                displacement[indices] = np.cross(axis, centered)
+                columns.append(displacement.ravel())
+        return np.column_stack(columns)
+
+    def basis(matrix: np.ndarray, expected_rank: int) -> np.ndarray:
+        u, singular_values, _ = np.linalg.svd(matrix, full_matrices=False)
+        tol = max(matrix.shape) * np.finfo(float).eps * singular_values[0]
+        rank = int(np.count_nonzero(singular_values > tol))
+        if rank != expected_rank:
+            raise ValueError(f"Expected {expected_rank} rigid motions, found {rank}; "
+                             "check molecule indices and geometry.")
+        return u[:, :rank]
+
+    global_basis = basis(motions((tuple(range(n)),)), 6)
+    rigid_basis = basis(motions(MOLECULES), 12)
+    # The overall rigid motions lie in the span of the two molecular rigid spaces.
+    relative_basis = basis(
+        rigid_basis - global_basis @ (global_basis.T @ rigid_basis), 6
+    )
+    return (torch.as_tensor(relative_basis, dtype=coordinates.dtype, device=coordinates.device),
+            torch.as_tensor(global_basis, dtype=coordinates.dtype, device=coordinates.device))
+
+
+def component_rms(error: torch.Tensor, relative: torch.Tensor,
+                  whole: torch.Tensor) -> dict[str, float]:
+    """RMS error per orthonormal mode in each mutually orthogonal subspace."""
+    vector = error.reshape(-1)
+    relative_coeff = relative.T @ vector
+    whole_coeff = whole.T @ vector
+    internal = vector - relative @ relative_coeff - whole @ whole_coeff
+    internal_modes = vector.numel() - relative.shape[1] - whole.shape[1]
+    return {
+        "intermolecular": (torch.linalg.vector_norm(relative_coeff) / relative.shape[1] ** 0.5).item(),
+        "intramolecular": (torch.linalg.vector_norm(internal) / internal_modes ** 0.5).item(),
+        "overall_rigid": (torch.linalg.vector_norm(whole_coeff) / whole.shape[1] ** 0.5).item(),
+    }
 
 
 def rmse_for_both_signs(
@@ -58,16 +122,10 @@ def rmse_for_both_signs(
     parameters: D3Parameters,
     output_directory: Path,
     filename_label: str,
-) -> tuple[float, float, float]:
+    relative_basis: torch.Tensor,
+    global_basis: torch.Tensor,
+) -> tuple[float, float, float, dict[str, float], dict[str, float]]:
     """Return the two corrected RMSEs and the RMS D3 gradient component."""
-    correction = d3_gradient(
-        coordinates,
-        d3,
-        fragments,
-        frag_per_atom,
-        parameters,
-    )
-
     correction = d3_gradient(
         coordinates,
         d3,
@@ -94,7 +152,9 @@ def rmse_for_both_signs(
 
     correction_rms = torch.sqrt(torch.mean(correction.square())).item()
 
-    return rmse_minus, rmse_plus, correction_rms
+    minus = component_rms(be_gradient - correction - reference_gradient, relative_basis, global_basis)
+    plus = component_rms(be_gradient + correction - reference_gradient, relative_basis, global_basis)
+    return rmse_minus, rmse_plus, correction_rms, minus, plus
 
 
 def atom_populations_from_ta(mol: gto.Mole, ta: np.ndarray) -> torch.Tensor:
@@ -465,6 +525,9 @@ def write_results(
         "rmse_minus_d3",
         "rmse_plus_d3",
         "rms_d3_gradient",
+        *[f"rms_{component}_{variant}" for component in
+          ("intermolecular", "intramolecular", "overall_rigid")
+          for variant in ("uncorrected", "minus_d3", "plus_d3")],
     ]
     with filename.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
@@ -515,6 +578,58 @@ def write_tt_damping_curves(
                 )
     return filename
 
+def print_rigid_body_diagnostics(
+    name: str,
+    coordinates: torch.Tensor,
+    gradient: torch.Tensor,
+) -> None:
+    """Print net gradient and gradient torque for an isolated system.
+
+    coordinates: shape (n_atoms, 3), in bohr
+    gradient:    shape (n_atoms, 3), in Hartree/bohr
+    """
+    if coordinates.shape != gradient.shape:
+        raise ValueError(
+            f"{name}: coordinates and gradient must have the same shape; "
+            f"got {coordinates.shape} and {gradient.shape}."
+        )
+
+    # mol.atom_coords() gives coordinates in bohr by default.
+    # Use the geometric center, as in the projection calculation.
+    center = coordinates.mean(dim=0)
+    centered_coordinates = coordinates - center
+
+    # For a translationally invariant energy, this should be close to zero.
+    net_gradient = gradient.sum(dim=0)
+
+    # For a rotationally invariant energy, this should be close to zero.
+    gradient_torque = torch.linalg.cross(
+        centered_coordinates,
+        gradient,
+        dim=1,
+    ).sum(dim=0)
+
+    print(f"\n{name} rigid-body diagnostics", flush=True)
+    print(
+        "  Net gradient (Hartree/bohr): "
+        + "  ".join(f"{value:.8e}" for value in net_gradient.tolist()),
+        flush=True,
+    )
+    print(
+        f"  Net gradient norm: "
+        f"{torch.linalg.vector_norm(net_gradient).item():.8e} Hartree/bohr",
+        flush=True,
+    )
+    print(
+        "  Gradient torque (Hartree):    "
+        + "  ".join(f"{value:.8e}" for value in gradient_torque.tolist()),
+        flush=True,
+    )
+    print(
+        f"  Gradient torque norm: "
+        f"{torch.linalg.vector_norm(gradient_torque).item():.8e} Hartree",
+        flush=True,
+    )
 
 def main() -> None:
     # One process per array task: prevent PyTorch from creating extra CPU threads.
@@ -522,15 +637,38 @@ def main() -> None:
     mol, fragments, inverted_fragments, frag_per_atom = build_system("C2C2PD.xyz")
     print("Done building system", flush=True)
     coordinates = torch.tensor(mol.atom_coords(), dtype=torch.float64)
+    relative_basis, global_basis = projection_bases(coordinates)
     be_gradient = load_gradient(Path("be_gradient_C2C2PD.txt"), mol.natm)
     reference_gradient = load_gradient(
         Path("reference_gradient_C2C2PD.txt"),
         mol.natm,
     )
+    print_rigid_body_diagnostics(
+        "BE",
+        coordinates,
+        be_gradient,
+    )
+    print_rigid_body_diagnostics(
+        "Reference",
+        coordinates,
+        reference_gradient,
+    )
+    print_rigid_body_diagnostics(
+        "BE - reference",
+        coordinates,
+        be_gradient - reference_gradient,
+    )
+
     uncorrected_rmse = torch.sqrt(
         torch.mean((be_gradient - reference_gradient).square())
     ).item()
     print(f"Uncorrected RMSE={uncorrected_rmse:.8e}", flush=True)
+    uncorrected_components = component_rms(
+        be_gradient - reference_gradient, relative_basis, global_basis
+    )
+    print("Uncorrected RMS per mode: " + "  ".join(
+        f"{name}={value:.8e}" for name, value in uncorrected_components.items()
+    ), flush=True)
     model = D3_MODEL.lower()
     available_models = {"bj", "tt", "sine", "bj_sine", "bj_pop"}
     if model not in available_models:
@@ -583,7 +721,7 @@ def main() -> None:
         )
         filename_label = f"{config.name}_{task_label}_{parameter_label}"
 
-        rmse_minus, rmse_plus, correction_rms = rmse_for_both_signs(
+        rmse_minus, rmse_plus, correction_rms, minus_components, plus_components = rmse_for_both_signs(
             coordinates,
             be_gradient,
             reference_gradient,
@@ -593,11 +731,17 @@ def main() -> None:
             parameters,
             output_directory=Path("d3_gradients"),
             filename_label=filename_label,
+            relative_basis=relative_basis,
+            global_basis=global_basis,
         )
 
         row["rmse_minus_d3"] = rmse_minus
         row["rmse_plus_d3"] = rmse_plus
         row["rms_d3_gradient"] = correction_rms
+        for component in uncorrected_components:
+            row[f"rms_{component}_uncorrected"] = uncorrected_components[component]
+            row[f"rms_{component}_minus_d3"] = minus_components[component]
+            row[f"rms_{component}_plus_d3"] = plus_components[component]
 
         print(
             f"{label}  "
@@ -606,6 +750,11 @@ def main() -> None:
             f"RMS(D3 gradient)={correction_rms:.8e}",
             flush=True,
         )
+        print("  RMS per mode: " + "  ".join(
+            f"{name}(BE-D3)={minus_components[name]:.8e} "
+            f"{name}(BE+D3)={plus_components[name]:.8e}"
+            for name in uncorrected_components
+        ), flush=True)
 
         rows.append(row)
     results_file = write_results(rows, task_label, config)
@@ -617,3 +766,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
