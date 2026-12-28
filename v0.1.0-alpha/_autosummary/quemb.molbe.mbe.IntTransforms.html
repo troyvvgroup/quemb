@@ -271,21 +271,11 @@
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.account_for_symmetry.html">quemb.molbe.eri_sparse_DF.account_for_symmetry</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.approx_S_abs.html">quemb.molbe.eri_sparse_DF.approx_S_abs</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.conversions_AO_shell.html">quemb.molbe.eri_sparse_DF.conversions_AO_shell</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_atom_per_AO.html">quemb.molbe.eri_sparse_DF.get_atom_per_AO</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_atom_per_MO.html">quemb.molbe.eri_sparse_DF.get_atom_per_MO</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_blocks.html">quemb.molbe.eri_sparse_DF.get_blocks</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_complement.html">quemb.molbe.eri_sparse_DF.get_complement</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_orbs_per_atom.html">quemb.molbe.eri_sparse_DF.get_orbs_per_atom</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_orbs_reachable_by_atom.html">quemb.molbe.eri_sparse_DF.get_orbs_reachable_by_atom</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_orbs_reachable_by_orb.html">quemb.molbe.eri_sparse_DF.get_orbs_reachable_by_orb</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_reachable.html">quemb.molbe.eri_sparse_DF.get_reachable</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_screened.html">quemb.molbe.eri_sparse_DF.get_screened</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_sparse_P_mu_nu.html">quemb.molbe.eri_sparse_DF.get_sparse_P_mu_nu</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.grid_S_abs.html">quemb.molbe.eri_sparse_DF.grid_S_abs</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.identify_contiguous_blocks.html">quemb.molbe.eri_sparse_DF.identify_contiguous_blocks</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.to_numba_input.html">quemb.molbe.eri_sparse_DF.to_numba_input</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral_cpu.html">quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral_cpu</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral_gpu.html">quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral_gpu</a></li>
+<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral.html">quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral</a></li>
 </ul>
 </li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="quemb.molbe.fragment.html">quemb.molbe.fragment</a><input aria-label="Toggle navigation of quemb.molbe.fragment" class="toctree-checkbox" id="toctree-checkbox-15" name="toctree-checkbox-15" role="switch" type="checkbox"/><label for="toctree-checkbox-15"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -887,14 +877,12 @@ The DF integrals <span class="math notranslate nohighlight">\((\mu, \nu | P)\)</
 <li><p><code class="code highlight python docutils literal highlight-python"><span class="s2">"int-direct-DF"</span></code>: Use a dense, DF representation of integrals.
 The required DF integrals <span class="math notranslate nohighlight">\((\mu, \nu | P)\)</span> are computed and fitted
 on-demand for each fragment.</p></li>
-<li><p><code class="code highlight python docutils literal highlight-python"><span class="s2">"sparse-DF"</span></code>, <code class="code highlight python docutils literal highlight-python"><span class="s2">"sparse-DF-gpu"</span></code>,
-<code class="code highlight python docutils literal highlight-python"><span class="s2">"on-fly-sparse-DF"</span></code>, and <code class="code highlight python docutils literal highlight-python"><span class="s2">"on-fly-sparse-DF-gpu"</span></code>:
+<li><p><code class="code highlight python docutils literal highlight-python"><span class="s2">"sparse-DF"</span></code> and <code class="code highlight python docutils literal highlight-python"><span class="s2">"on-fly-sparse-DF"</span></code>:
 Use a sparse, DF representation of integrals.
-The <code class="code highlight python docutils literal highlight-python"><span class="s2">"-gpu"</span></code> versions use GPU and require CUDABlas.
-The <code class="code highlight python docutils literal highlight-python"><span class="s2">"on-fly-"</span></code> versions use less memory but perform more
+The <code class="code highlight python docutils literal highlight-python"><span class="s2">"on-fly-"</span></code> version uses less memory but performs more
 on-the-fly computations.</p></li>
 </ul>
-<p>alias of <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Literal" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Literal</span></code></a>[‘in-core’, ‘out-core-DF’, ‘int-direct-DF’, ‘sparse-DF’, ‘sparse-DF-gpu’, ‘on-fly-sparse-DF’, ‘on-fly-sparse-DF-gpu’]</p>
+<p>alias of <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Literal" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Literal</span></code></a>[‘in-core’, ‘out-core-DF’, ‘int-direct-DF’, ‘sparse-DF’, ‘on-fly-sparse-DF’]</p>
 </dd></dl>
 
 </section>

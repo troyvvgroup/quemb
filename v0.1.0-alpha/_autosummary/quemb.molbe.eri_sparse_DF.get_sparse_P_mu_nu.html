@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="quemb.molbe.eri_sparse_DF.grid_S_abs" href="quemb.molbe.eri_sparse_DF.grid_S_abs.html"><link rel="prev" title="quemb.molbe.eri_sparse_DF.get_screened" href="quemb.molbe.eri_sparse_DF.get_screened.html">
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="quemb.molbe.eri_sparse_DF.grid_S_abs" href="quemb.molbe.eri_sparse_DF.grid_S_abs.html"><link rel="prev" title="quemb.molbe.eri_sparse_DF.get_blocks" href="quemb.molbe.eri_sparse_DF.get_blocks.html">
 
     <!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
         <title>quemb.molbe.eri_sparse_DF.get_sparse_P_mu_nu - QuEmb documentation</title>
@@ -271,21 +271,11 @@
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.account_for_symmetry.html">quemb.molbe.eri_sparse_DF.account_for_symmetry</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.approx_S_abs.html">quemb.molbe.eri_sparse_DF.approx_S_abs</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.conversions_AO_shell.html">quemb.molbe.eri_sparse_DF.conversions_AO_shell</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_atom_per_AO.html">quemb.molbe.eri_sparse_DF.get_atom_per_AO</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_atom_per_MO.html">quemb.molbe.eri_sparse_DF.get_atom_per_MO</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_blocks.html">quemb.molbe.eri_sparse_DF.get_blocks</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_complement.html">quemb.molbe.eri_sparse_DF.get_complement</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_orbs_per_atom.html">quemb.molbe.eri_sparse_DF.get_orbs_per_atom</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_orbs_reachable_by_atom.html">quemb.molbe.eri_sparse_DF.get_orbs_reachable_by_atom</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_orbs_reachable_by_orb.html">quemb.molbe.eri_sparse_DF.get_orbs_reachable_by_orb</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_reachable.html">quemb.molbe.eri_sparse_DF.get_reachable</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.get_screened.html">quemb.molbe.eri_sparse_DF.get_screened</a></li>
 <li class="toctree-l4 current current-page"><a class="current reference internal" href="#">quemb.molbe.eri_sparse_DF.get_sparse_P_mu_nu</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.grid_S_abs.html">quemb.molbe.eri_sparse_DF.grid_S_abs</a></li>
 <li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.identify_contiguous_blocks.html">quemb.molbe.eri_sparse_DF.identify_contiguous_blocks</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.to_numba_input.html">quemb.molbe.eri_sparse_DF.to_numba_input</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral_cpu.html">quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral_cpu</a></li>
-<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral_gpu.html">quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral_gpu</a></li>
+<li class="toctree-l4"><a class="reference internal" href="quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral.html">quemb.molbe.eri_sparse_DF.transform_sparse_DF_integral</a></li>
 </ul>
 </li>
 <li class="toctree-l3 has-children"><a class="reference internal" href="quemb.molbe.fragment.html">quemb.molbe.fragment</a><input aria-label="Toggle navigation of quemb.molbe.fragment" class="toctree-checkbox" id="toctree-checkbox-15" name="toctree-checkbox-15" role="switch" type="checkbox"/><label for="toctree-checkbox-15"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
@@ -902,14 +892,14 @@
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
-          <a class="prev-page" href="quemb.molbe.eri_sparse_DF.get_screened.html">
+          <a class="prev-page" href="quemb.molbe.eri_sparse_DF.get_blocks.html">
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
               <div class="page-info">
                 <div class="context">
                   <span>Previous</span>
                 </div>
                 
-                <div class="title">quemb.molbe.eri_sparse_DF.get_screened</div>
+                <div class="title">quemb.molbe.eri_sparse_DF.get_blocks</div>
                 
               </div>
             </a>
